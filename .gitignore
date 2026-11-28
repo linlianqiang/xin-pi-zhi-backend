@@ -1,0 +1,15 @@
+target/
+.idea/
+.vscode/
+*.iml
+.DS_Store
+# Local data explorer configuration and dependencies
+tools/data-explorer/.venv/
+tools/data-explorer/db.local.json
+
+# Runtime credentials and persistent learning data
+.env
+.env.*
+!.env.example
+data/
+*.local.json

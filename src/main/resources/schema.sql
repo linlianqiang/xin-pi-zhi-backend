@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS app_document (
+ namespace VARCHAR(64) NOT NULL,
+ doc_id VARCHAR(200) NOT NULL,
+ payload LONGTEXT NOT NULL,
+ PRIMARY KEY(namespace, doc_id)
+);
+CREATE TABLE IF NOT EXISTS app_lock (id INTEGER PRIMARY KEY);
+INSERT INTO app_lock(id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM app_lock WHERE id=1);

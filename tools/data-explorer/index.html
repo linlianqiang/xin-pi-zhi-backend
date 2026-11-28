@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>题库 · 数据地图</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#233147;font:15px/1.7 system-ui}header{background:#15273e;color:white;padding:28px 5%}h1{margin:0;font-size:27px}main{max-width:1400px;margin:24px auto;padding:0 24px}button,label.file{cursor:pointer;border:1px solid #ccd7e5;background:white;border-radius:8px;padding:8px 14px;color:#245aa0;margin:4px}button:hover{background:#eaf2ff}.layout{display:grid;grid-template-columns:320px 1fr;gap:22px}.panel{background:white;border:1px solid #dde5ef;border-radius:14px;padding:20px;margin-bottom:18px}summary{cursor:pointer;padding:8px;color:#245aa0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fb;padding:12px}small,.muted{color:#718096}#status{padding:12px 0}#subjects button{display:block;width:100%;text-align:left}.answer{border-left:3px solid #25a88b;padding:10px 18px;background:#effaf6}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;border-bottom:1px solid #e4eaf2;padding:8px}section{overflow:auto}input{padding:9px;border:1px solid #ccd7e5;border-radius:8px}@media(max-width:800px){.layout{grid-template-columns:1fr}}
+
+main{max-width:1760px}.layout{grid-template-columns:220px minmax(0,1fr);align-items:start}.layout>article{display:grid;grid-template-columns:minmax(290px, .85fr) minmax(360px,1.15fr);gap:18px;align-items:start}.panel{min-width:0}.catalog{position:sticky;top:16px}#tree{max-height:72vh;overflow:auto;padding-right:8px}.tree-children{margin-left:15px;padding-left:16px;border-left:2px solid #d8e4f1}.tree-node{margin:6px 0}.tree-node>summary{position:relative;border-radius:8px;overflow-wrap:anywhere}.tree-node>summary:hover{background:#eff5fd}.tree-node.selected>summary{background:#e2efff;color:#154a89;font-weight:600}.tree-children>.tree-node>summary:before{content:'';position:absolute;left:-16px;top:22px;width:13px;border-top:2px solid #d8e4f1}.node-tag{display:inline-block;font-size:12px;padding:1px 6px;margin-right:6px;border-radius:4px;background:#e8edf5;color:#52657e}.node-count{display:block;margin-left:18px;font-size:12px;color:#718096}.tree-actions{margin-left:18px}.tree-actions button{font-size:12px}.question-card{border:1px solid #dce5ef;border-radius:10px;margin:14px 0;overflow:hidden}.question-card>summary{background:#f4f8fd;padding:14px}.question-body{padding:16px}.option{padding:8px 12px;margin:6px 0;background:#f5f7fa;border-radius:6px;white-space:pre-wrap}.answer p{white-space:pre-wrap}#questionPath{font-size:13px;color:#59708e;overflow-wrap:anywhere}#questionsPanel{scroll-margin-top:16px}#search{width:100%}.active-subject{background:#e2efff!important;font-weight:600}
+@media(max-width:1150px){.layout{grid-template-columns:1fr}#subjects{display:flex;flex-wrap:wrap}#subjects button{width:auto}.layout>aside{margin-bottom:0}}@media(max-width:760px){.layout>article{grid-template-columns:1fr}.catalog{position:static}#tree{max-height:48vh}main{padding:0 12px}.tree-children{margin-left:8px;padding-left:12px}}
+</style><header><small style="color:#abc6e8">QUESTION BANK / 开发者浏览器</small><h1>从科目出发，看懂你的题库</h1><div>科目 → 章节 / 试卷 → 已导入题目 → 答案与解析</div></header><main><button id="reload">连接本地数据库</button><label class="file">导入数据快照 JSON<input id="file" type="file" accept=".json" hidden></label><button id="export">导出当前快照</button><button id="mapButton">数据表与关系</button><div id="status" role="status">等待加载数据…</div><section id="map" class="panel" hidden></section><div class="layout"><aside class="panel"><h2>01 / 选择科目</h2><div id="subjects"></div></aside><article><section class="panel catalog"><h2 id="heading">02 / 章节与试卷</h2><div id="tree">请先连接数据库或导入本页导出的快照。</div></section><section class="panel" id="questionsPanel"><h2>03 / 题目详情</h2><p id="questionPath">选择目录中的节，即可查看已导入题目。</p><input id="search" placeholder="搜索当前列表题干" aria-label="搜索题干"><div id="questions">点击章节或试卷查看题目。</div></section></article></div></main><script>
+let data, current=[];const $=id=>document.getElementById(id),rows=n=>data?.tables[n]||[],same=(a,b)=>String(a)===String(b);const names={highso_subject:'科目：浏览入口',highso_chapter:'章节：parent_id 指向上级章节',highso_chapter_question:'章节与练习题的关联表',highso_practice_question:'章节练习题，含答案与解析',highso_paper:'试卷信息',highso_paper_question:'试卷与真题的关联表',highso_question:'真题，含答案与解析',highso_paper_list_snapshot:'原始响应快照（不展示内容）',highso_chapter_stats:'章节统计视图'};
+function el(tag,text,parent){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(parent)parent.append(n);return n}function btn(text,parent,fn){let b=el('button',text,parent);b.onclick=fn;return b}function plain(v){let doc=new DOMParser().parseFromString(String(v??''),'text/html');return doc.body.textContent||''}function decode(v){try{return typeof v==='string'?JSON.parse(v):v}catch{return v}}function formatted(v){v=decode(v);return typeof v==='object'?JSON.stringify(v,null,2):plain(v)}
+function install(d){if(!d||!d.tables||!d.schema)throw Error('请选择本浏览器导出的数据快照');data=d;$('subjects').replaceChildren();$('tree').replaceChildren();$('questions').replaceChildren();current=[];$('search').value='';$('questionPath').textContent='选择目录中的节，即可查看已导入题目。';let subjects=rows('highso_subject');subjects.forEach(s=>btn(`${s.category_name||s.category_id} · ${s.subject_name||s.subject_id}`,$('subjects'),()=>select(s)));$('status').textContent=`已加载 ${subjects.length} 个科目 · ${rows('highso_question').length} 道真题 · ${rows('highso_practice_question').length} 道练习题（已导入数量，非平台总量）`;drawMap()}
+const levelNames={PART:'篇',CHAPTER:'章',SECTION:'节',KNOWLEDGE_POINT:'知识点'};
+function select(s){
+ $('heading').textContent='02 / '+(s.subject_name||s.subject_id);
+ $('tree').replaceChildren();current=[];$('search').value='';$('questionPath').textContent='选择目录中的节，即可查看已导入题目。';render();
+ const scoped=n=>rows(n).filter(x=>same(x.category_id,s.category_id)&&same(x.subject_id,s.subject_id));
+ const chapters=scoped('highso_chapter').sort((a,b)=>(a.sort_order??0)-(b.sort_order??0)),visited=new Set();
+ const chapterIndex=new Map(chapters.map(c=>[String(c.id),c])),children=new Map(),links=new Map();
+ chapters.forEach(c=>{let key=String(c.parent_id);if(!children.has(key))children.set(key,[]);children.get(key).push(c)});
+ rows('highso_chapter_question').forEach(l=>{let key=String(l.chapter_id);if(!links.has(key))links.set(key,[]);links.get(key).push(l)});
+ function allLinks(c,seen=new Set()) {let key=String(c.id);if(seen.has(key))return [];seen.add(key);return [...(links.get(key)||[]),...(children.get(key)||[]).flatMap(x=>allLinks(x,seen))]}
+ function path(c){let parts=[],seen=new Set();while(c&&!seen.has(String(c.id))){seen.add(String(c.id));parts.unshift(c.chapter_name);c=chapterIndex.get(String(c.parent_id))}return [s.subject_name||s.subject_id,...parts].join(' › ')}
+ el('p','点击箭头逐层展开；点击节名称直接查看题目。数量为已导入的去重题数。',$('tree')).className='muted';
+ function node(c,parent){
+  let key=String(c.id);if(visited.has(key))return;visited.add(key);
+  let direct=links.get(key)||[],subtree=allLinks(c),total=new Set(subtree.map(l=>String(l.source_question_id))).size;
+  let d=el('details',undefined,parent);d.className='tree-node';d.dataset.chapterId=key;
+  let summary=el('summary',undefined,d);el('span',levelNames[c.node_type]||'节点',summary).className='node-tag';el('span',c.chapter_name,summary);
+  el('span',`已导入 ${total} 题${total!==direct.length?'（含下级）':''}`,summary).className='node-count';
+  const pick=(ls,label)=>{document.querySelectorAll('.tree-node.selected').forEach(x=>x.classList.remove('selected'));d.classList.add('selected');d.open=true;show('highso_practice_question',ls,path(c)+label)};
+  if(c.node_type==='SECTION'||c.node_type==='KNOWLEDGE_POINT')summary.onclick=e=>{e.preventDefault();let next=!d.open;pick(subtree,'');d.open=next};
+  let actions=el('div',undefined,d);actions.className='tree-actions';
+  btn(total?`查看 ${total} 道题${total!==direct.length?'（含下级）':''}`:'查看题目（尚未导入）',actions,()=>pick(subtree,''));
+  const nested=children.get(key)||[];
+  if(nested.length){let container=el('div',undefined,d);container.className='tree-children';nested.forEach(x=>node(x,container))}
+ }
+ chapters.filter(c=>c.parent_id==null||!chapterIndex.has(String(c.parent_id))).forEach(c=>node(c,$('tree')));
+ chapters.filter(c=>!visited.has(String(c.id))).forEach(c=>node(c,$('tree')));
+ if(!chapters.length)el('p','尚未导入章节。',$('tree'));
+ el('h3','试卷',$('tree'));
+ scoped('highso_paper').forEach(p=>btn(p.display_title||p.title,$('tree'),()=>show('highso_question',rows('highso_paper_question').filter(x=>same(x.source_paper_id,p.source_paper_id)),`${s.subject_name} › ${p.display_title||p.title}`)));
+ btn('查看该科目全部已导入题目',$('tree'),()=>{current=[...scoped('highso_question'),...scoped('highso_practice_question')];$('search').value='';$('questionPath').textContent=(s.subject_name||s.subject_id)+' › 全部已导入题目';render();revealQuestions()});
+}
+function revealQuestions(){if(window.matchMedia('(max-width:760px)').matches)$('questionsPanel').scrollIntoView({behavior:'smooth',block:'start'})}
+function show(table,links,path=''){
+ let index=new Map(rows(table).map(q=>[String(q.source_question_id),q])),seen=new Set();
+ current=[...links].sort((a,b)=>(a.sort_order??0)-(b.sort_order??0)).filter(l=>{let id=String(l.source_question_id);if(seen.has(id))return false;seen.add(id);return true}).map(l=>index.get(String(l.source_question_id))).filter(Boolean);
+ $('search').value='';$('questionPath').textContent=path;render();revealQuestions();
+}
+function render(){
+ let out=$('questions');out.replaceChildren();let filtered=current.filter(q=>plain(q.title_html).includes($('search').value));
+ el('p',current.length?`共 ${current.length} 道题，当前显示 ${filtered.length} 道。第一题已展开，点击其他题干可展开选项、答案和解析。`:'当前目录尚无已导入题目。可选择有题数的节，或查看科目全部题目。',out);
+ filtered.forEach((q,i)=>{
+  let d=el('details',undefined,out);d.className='question-card';d.open=i===0;
+  const types={MULTIPLE_CHOICE:'多选题',SINGLE_CHOICE:'单选题',JUDGE:'判断题'};
+  el('summary',`${i+1}. [${types[q.question_type]||q.question_type}] ${plain(q.title_html)}`,d);
+  let body=el('div',undefined,d);body.className='question-body';el('small','题目 ID：'+q.source_question_id,body);
+  if(q.material_html)el('pre',plain(q.material_html),body);
+  let options=decode(q.options_json);
+  if(Array.isArray(options)&&options.length)options.forEach(o=>el('div',typeof o==='object'&&o!==null?`${o.optionName||o.optionId||''}. ${plain(o.optionContent??o.content??'')}`:plain(o),body).className='option');else el('p','暂无选项',body);
+  let a=el('div',undefined,body);a.className='answer';el('strong','正确答案',a);
+  let answers=decode(q.answers_json);el('p',Array.isArray(answers)?answers.map(v=>typeof v==='object'?formatted(v):plain(v)).join('、')||'尚未导入答案':formatted(answers)||'尚未导入答案',a);
+  el('strong','解析',a);el('p',plain(q.analysis_html)||'尚未导入解析',a);
+ });
+}
+function drawMap(){let out=$('map');out.replaceChildren();el('h2','数据库地图',out);el('p','科目 → 章节 → 章节题目关联表 → 练习题；科目 → 试卷 → 试卷题目关联表 → 真题。关联表就像保存两边 ID 的数组，一道题可以出现在多个章节或试卷。答案直接保存在题目表 answers_json 中。',out);el('p','科目使用 category_id + subject_id 联合标识；章节通过 parent_id 形成树。这些是业务关联，实际数据库外键如下。',out);(data.relations||[]).forEach(r=>el('pre',`${r.TABLE_NAME}.${r.COLUMN_NAME} → ${r.REFERENCED_TABLE_NAME}.${r.REFERENCED_COLUMN_NAME}`,out));Object.entries(data.schema).forEach(([name,s])=>{let d=el('details',undefined,out);el('summary',`${name} — ${names[name]||s.type} ${data.tables[name]?' · 已加载 '+data.tables[name].length+' 行':''}`,d);let table=el('table',undefined,d);for(let c of s.columns){let tr=el('tr',undefined,table);[c.COLUMN_NAME,c.COLUMN_TYPE,c.COLUMN_KEY,c.COLUMN_COMMENT].forEach(v=>el('td',v,tr))}})}
+$('search').oninput=render;$('mapButton').onclick=()=>{$('map').hidden=!$('map').hidden};$('reload').onclick=async()=>{try{$('status').textContent='正在读取数据库…';let r=await fetch('/api/data');let d=await r.json();if(!r.ok)throw Error(d.error);install(d)}catch(e){$('status').textContent=e.message+'；也可以导入已导出的 JSON 快照。'}};$('file').onchange=async e=>{try{install(JSON.parse(await e.target.files[0].text()))}catch(e){$('status').textContent=e.message}};$('export').onclick=()=>{if(!data)return;let url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));let a=el('a');a.href=url;a.download='question-bank.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};if(location.protocol!=='file:')$('reload').click();else $('status').textContent='离线模式：导入数据快照，或启动本地服务读取数据库。';
+</script></html>

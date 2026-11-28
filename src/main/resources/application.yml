@@ -1,0 +1,37 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:h2:file:./data/learning;MODE=MySQL;DATABASE_TO_LOWER=TRUE}
+    username: ${DB_USER:sa}
+    password: ${DB_PASSWORD:}
+  sql:
+    init:
+      mode: always
+  application:
+    name: xin-pi-zhi-backend
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+app:
+  wechat-app-id: ${WECHAT_APP_ID:wxfeff36cda3b04ade}
+  wechat-app-secret: ${WECHAT_APP_SECRET:}
+  catalog-file: ${CATALOG_FILE:}
+  terms-version: ${TERMS_VERSION:2026-11-17}
+  privacy-version: ${PRIVACY_VERSION:2026-11-17}
+  terms-url: ${TERMS_URL:}
+  privacy-url: ${PRIVACY_URL:}
+
+logging:
+  level:
+    org.springframework.web: INFO
+    org.springframework.jdbc: INFO
+    java.net.http: WARN
