@@ -57,3 +57,7 @@ python3 tools/data-explorer/server.py
 当前环境已准备好独立 Python 环境，运行 `tools/data-explorer/start.sh` 即可启动。
 新环境先在该目录执行 `python3 -m venv .venv` 和
 `.venv/bin/pip install -r requirements.txt`。
+
+## 部署
+
+见 [部署说明](templates/java-deploy/README.md)。推送 main 自动构建、测试并部署至 production 环境，服务端口为 8082。
