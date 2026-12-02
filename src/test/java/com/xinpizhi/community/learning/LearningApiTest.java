@@ -36,6 +36,42 @@ class LearningApiTest {
  @Test void refreshReplayRevokesFamily()throws Exception{var t=login("refresh-user");String body=json.writeValueAsString(obj("refreshToken",t.get("refreshToken")));var next=data(mvc.perform(post("/api/v1/auth/refresh").contentType("application/json").content(body)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());mvc.perform(post("/api/v1/auth/refresh").contentType("application/json").content(body)).andExpect(status().isUnauthorized());mvc.perform(get("/api/v1/users/me").header("Authorization","Bearer "+next.get("accessToken"))).andExpect(status().isUnauthorized());}
  @Test void notesOptimisticLockAndFavorite()throws Exception{String base="/api/v1/study/notes/practice:4";for(int i=0;i<2;i++)mvc.perform(put(base).header("Authorization","Bearer "+token).contentType("application/json").content("{\"content\":\"记住\",\"version\":0}")).andExpect(i==0?status().isOk():status().isConflict());mvc.perform(put("/api/v1/study/favorites/practice:4").header("Authorization","Bearer "+token)).andExpect(status().isOk());mvc.perform(get("/api/v1/study/favorites?categoryId=1&subjectId=2").header("Authorization","Bearer "+token)).andExpect(jsonPath("$.data.total").value(1));}
 
+ @Test void encodedQuestionIdFavorite()throws Exception{
+  var uri=java.net.URI.create("/api/v1/study/favorites/practice%3A4");
+  mvc.perform(put(uri).header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.questionId").value("practice:4")).andExpect(jsonPath("$.data.favorite").value(true));
+  mvc.perform(get("/api/v1/study/favorites?categoryId=1&subjectId=2").header("Authorization","Bearer "+token)).andExpect(jsonPath("$.data.total").value(1));
+  mvc.perform(delete(uri).header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.favorite").value(false));
+ }
+
+ @Test void favoriteDirectoryAndScopedPractice()throws Exception{
+  mvc.perform(get("/api/v1/study/favorites/chapters?categoryId=1&subjectId=2")).andExpect(status().isUnauthorized());
+  mvc.perform(put("/api/v1/study/favorites/practice:4").header("Authorization","Bearer "+token)).andExpect(status().isOk());
+  mvc.perform(get("/api/v1/study/favorites/chapters?categoryId=1&subjectId=2").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].favoriteCount").value(1));
+  mvc.perform(post("/api/v1/study/practice-sessions").header("Authorization","Bearer "+token).header("Idempotency-Key",UUID.randomUUID().toString()).contentType("application/json").content("{\"categoryId\":\"1\",\"subjectId\":\"2\",\"mode\":\"FAVORITE\",\"chapterId\":\"3\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+ }
+
+ @Test void wrongDirectoryAndScopedPractice()throws Exception{
+  mvc.perform(get("/api/v1/study/wrong-questions/chapters?categoryId=1&subjectId=2")).andExpect(status().isUnauthorized());
+  for(int i=0;i<2;i++){
+   String base="/api/v1/study/practice-sessions/"+create("CHAPTER");
+   mvc.perform(put(base+"/answers/practice:4").header("Authorization","Bearer "+token).contentType("application/json").content("{\"selectedOptions\":[\"A\"],\"revision\":0}")).andExpect(status().isOk());
+  }
+  mvc.perform(get("/api/v1/study/wrong-questions/chapters?categoryId=1&subjectId=2").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].wrongCount").value(1));
+  mvc.perform(post("/api/v1/study/practice-sessions").header("Authorization","Bearer "+token).header("Idempotency-Key",UUID.randomUUID().toString()).contentType("application/json").content("{\"categoryId\":\"1\",\"subjectId\":\"2\",\"mode\":\"WRONG\",\"chapterId\":\"3\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+ }
+
+ @Test void answerCardPersistsAndIsPrivate()throws Exception{
+  String base="/api/v1/study/practice-sessions/"+create("CHAPTER");
+  mvc.perform(get(base+"/answer-card").header("Authorization","Bearer "+token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].status").value("UNANSWERED"));
+  mvc.perform(put(base+"/answers/practice:4").header("Authorization","Bearer "+token).contentType("application/json").content("{\"selectedOptions\":[\"B\"],\"revision\":0}")).andExpect(status().isOk());
+  mvc.perform(get(base+"/answer-card").header("Authorization","Bearer "+token)).andExpect(jsonPath("$.data.items[0].status").value("CORRECT")).andExpect(jsonPath("$.data.counts.CORRECT").value(1));
+  String other=login("card-other").get("accessToken").toString();
+  mvc.perform(get(base+"/answer-card").header("Authorization","Bearer "+other)).andExpect(status().isNotFound());
+  String examBase="/api/v1/study/practice-sessions/"+create("PAST_PAPER");
+  mvc.perform(put(examBase+"/answers/practice:4").header("Authorization","Bearer "+token).contentType("application/json").content("{\"selectedOptions\":[\"A\"],\"revision\":0}")).andExpect(status().isOk());
+  mvc.perform(get(examBase+"/answer-card").header("Authorization","Bearer "+token)).andExpect(jsonPath("$.data.items[0].status").value("ANSWERED"));
+ }
+
  @Test void catalogAndPersonalRoutes()throws Exception{
   for(String path:List.of("/study/categories/1/subjects","/study/home?categoryId=1&subjectId=2","/study/chapters?categoryId=1&subjectId=2","/study/knowledge/nodes?categoryId=1&subjectId=2","/study/knowledge/nodes/3","/study/daily-question?categoryId=1&subjectId=2","/study/papers?categoryId=1&subjectId=2&kind=PAST_PAPER","/study/papers/5","/study/statistics?categoryId=1&subjectId=2","/study/practice-sessions","/study/notes?categoryId=1&subjectId=2","/users/me"))mvc.perform(get("/api/v1"+path).header("Authorization","Bearer "+token)).andExpect(status().isOk());
   mvc.perform(put("/api/v1/users/me/study-preference").header("Authorization","Bearer "+token).contentType("application/json").content("{\"categoryId\":\"1\",\"subjectId\":\"2\"}")).andExpect(status().isOk());

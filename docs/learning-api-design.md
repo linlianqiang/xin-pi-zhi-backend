@@ -143,3 +143,28 @@ kind=PAST_PAPER/MOCK；列表项含详情字段与 completed，游客用户字�
 实现验收必须覆盖：游客浏览与写入拒绝；协议未同意；无效/重复 code；微信超时；并发首次登录唯一用户；刷新轮换与重放撤销；注销立即生效；跨用户会话与笔记越权；考种科目不匹配；答题前不泄露答案；双击提交不重复计数；多选乱序与未知选项；主观题待评；考试草稿并发冲突及超时交卷；错题重入；多设备笔记冲突；每日上海零点边界；章节多关联去重；缺题、未知题型和未核验模拟试卷不可发布。
 
 联调顺序：配置数据源并完成表迁移 → 微信沙箱/真实小程序 code 联调 → 目录与题库规范化 → 练习提交与解析 → 收藏笔记错题 → 试卷与统计。当前项目只有 Web/Validation/Actuator 骨架，实施还需 JDBC/MyBatis 或 JPA、数据库驱动和事务管理；本设计不声称接口已能调用。
+
+### 收藏夹目录（2026-12-02）
+
+`GET /api/v1/study/favorites/chapters?categoryId=1&subjectId=2&parentId=xxx`，必须登录。
+省略 parentId 获取根节点；返回当前用户在当前考种科目下有可用收藏题的直接子节点。
+响应：`{success:true,data:{items:[{id:"section-id",parentId:"chapter-id",name:"第二节 建筑防火间距",nodeType:"SECTION",favoriteCount:2,hasChildren:false}]},message:"OK"}`。
+favoriteCount 为当前节点及后代可用收藏题的去重数量，不能累加父子题数；同题关联不同分支时各分支均可包含该题。
+SECTION 强制 hasChildren=false，请勿继续展开；其更深层题目仍纳入该节题数及练习范围。空目录返回 items=[]。目录遵循真实父子关系，不根据名称猜层级。
+点击节点练习：POST /api/v1/study/practice-sessions，body 为 `{categoryId:"1",subjectId:"2",mode:"FAVORITE",chapterId:"节点ID",limit:20}`，需要 Bearer token 和 UUID Idempotency-Key。chapterId 可选，省略练习当前科目全部收藏；传入时限定当前节点及后代。limit 默认20、最大100；无题返回 NO_QUESTIONS。
+收藏变更后重新加载已展开目录；所有缓存按用户、考种、科目隔离。科目 tab 使用科目接口，不硬编码“三合一”。普通收藏题目列表保持原响应。暂未提供批量清空收藏接口。
+
+### 会话答题卡（2026-12-02）
+
+GET `/api/v1/study/practice-sessions/{sessionId}/answer-card`，必须 Bearer 登录，仅本人可访问。
+返回 data：`{sessionId,status,total,answeredCount,counts:{CORRECT,WRONG,UNANSWERED,PENDING_REVIEW,ANSWERED},items:[{questionId,index,number,type,status}]}`。
+index 从0开始，number 从1开始，items 按本次会话题目顺序完整返回。章节客观题状态为 CORRECT（绿）、WRONG（红）、UNANSWERED（空心）；主观题提交后 PENDING_REVIEW（待评），不可算错。考试未交卷仅返回 ANSWERED，不泄露判题。
+章节答案 PUT /practice-sessions/{id}/answers/{questionId} 成功后即持久化到个人会话和答题记录，无需等待 finish；未提交的本地选项不属于已答。答题卡按本次会话统计，不合并其他轮次历史。重新打开应复用 sessionId，创建新会话则全部未答。会话过期后可回看，不能继续提交。
+跳题按 index 定位题目列表分页：page=floor(index/pageSize)+1。已答题解析通过 results/{questionId} 查询。完成练习调用 POST finish 并携带 UUID Idempotency-Key；允许留空，未答仍为 UNANSWERED。现有实现不支持部分答对状态，也不保存未提交草稿。入口可置于收藏按钮旁。答题卡不保存用户最后浏览位置。
+
+### 错题集目录与目录练习
+
+`GET /api/v1/study/wrong-questions/chapters`（必须登录），必填 `categoryId、subjectId`，可选 `parentId`；不传返回根目录，传入返回直接子目录。
+返回 `data.items`，每项包含 `id、parentId、name、nodeType、wrongCount、hasChildren`。仅展示当前用户有可练习错题的目录，`wrongCount` 为当前目录及后代的去重错题数，不是答错次数；同一题挂载多个目录时在父目录只计一次。节（`SECTION`）的 `hasChildren=false`，查询节的子目录返回空列表。
+
+`POST /api/v1/study/practice-sessions` 支持 `mode: "WRONG"` 搭配可选 `chapterId`，限定当前篇、章或节及其后代的错题；不传则按科目选题。目录须属于请求科目，无可练习错题返回 `409 NO_QUESTIONS`。其余鉴权、幂等和 `limit` 规则不变。
